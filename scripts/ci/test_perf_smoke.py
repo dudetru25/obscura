@@ -1,6 +1,7 @@
 import contextlib
 import io
 import json
+import shutil
 import signal
 import sys
 import tempfile
@@ -53,13 +54,15 @@ class ProcessMeasurementTests(unittest.TestCase):
         cleanup.assert_called_once_with(process.pid, signal.SIGKILL)
 
     def test_hung_process_is_still_bounded_without_polling(self):
+        if sys.platform != "linux" and not shutil.which("prlimit"):
+            self.skipTest("the Linux process limit tool is not installed")
         with tempfile.TemporaryDirectory() as directory:
             engine = Path(directory) / "engine"
             engine.write_text(f"#!{sys.executable}\nimport time\ntime.sleep(3)\nprint(5000)\n")
             engine.chmod(0o755)
             started = time.monotonic()
             with patch.object(perf_smoke, "PROCESS_TIMEOUT_SECONDS", 0.1), \
-                    self.assertRaisesRegex(RuntimeError, "timed out|exited with status"):
+                    self.assertRaisesRegex(RuntimeError, r"exited with status (?:-9|137)$"):
                 perf_smoke.run_once(engine, "http://localhost/", "5000", 5000)
             self.assertLess(time.monotonic() - started, 2.0)
 
@@ -87,10 +90,13 @@ class RegressionGateTests(unittest.TestCase):
             def wait(pid, _flags):
                 return pid, 0, Mock(ru_utime=measured_cpu[0], ru_stime=0.0, ru_maxrss=40960)
 
+            # The simulated engine never requests the page. No HTTP thread needs to start.
             logs = io.StringIO()
             error = None
             with patch.object(sys, "argv", ["perf_smoke.py", "--base", str(baseline), "--candidate", str(candidate), "--output", str(output)]), \
                     patch.object(perf_smoke, "SCENARIOS", {"probe": ("5", 5)}), \
+                    patch.object(perf_smoke, "ThreadingHTTPServer", return_value=Mock(server_port=0)), \
+                    patch.object(perf_smoke, "Thread"), \
                     patch.object(perf_smoke.subprocess, "Popen", side_effect=start), \
                     patch.object(perf_smoke.os, "wait4", side_effect=wait), \
                     patch.object(perf_smoke.time, "perf_counter", side_effect=lambda: clock[0]), \
@@ -137,7 +143,6 @@ class RegressionGateTests(unittest.TestCase):
         error, report, _ = self.compare(100, 100, 0.12, 0.12)
         self.assertIsNone(error)
         row = report["scenarios"]["probe"]
-        self.assertIn("base_cpu_seconds", row)
         self.assertIn("candidate_cpu_seconds", row)
         self.assertAlmostEqual(row["base_cpu_seconds"], 0.12)
         self.assertEqual(row["samples"]["base"]["cpu_seconds"], [0.12] * 5)

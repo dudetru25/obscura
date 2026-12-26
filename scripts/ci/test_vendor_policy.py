@@ -19,8 +19,6 @@ class VendorPolicyTests(unittest.TestCase):
         self.addCleanup(os.chdir, previous)
         os.chdir(self.directory.name)
         self.git("init", "-q")
-        self.git("config", "user.name", "Policy test")
-        self.git("config", "user.email", "policy@example.test")
         Path("README.md").write_text("fixture\n")
         self.base = self.commit()
 
@@ -29,7 +27,8 @@ class VendorPolicyTests(unittest.TestCase):
 
     def commit(self):
         self.git("add", ".")
-        self.git("commit", "-qm", "fixture")
+        self.git("-c", "user.name=Policy test", "-c", "user.email=policy@example.test",
+                 "commit", "-qm", "fixture")
         return self.git("rev-parse", "HEAD")
 
     def vendor(self, value, root="vendor/wreq-util"):
