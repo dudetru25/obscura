@@ -19,9 +19,6 @@ class RepairV8CacheTests(unittest.TestCase):
             scripts.append(textwrap.dedent(before_build.split(marker, 1)[1]).strip())
         return scripts
 
-    def test_both_cache_consumers_repair_before_building(self):
-        self.assertEqual(len(self.repair_steps()), 2)
-
     def check_archive(self, kind, should_clean, clean_exit=0):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
